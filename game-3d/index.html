@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Highway Racer 3D (WebGL PBR Edition)</title>
+  <link rel="stylesheet" href="style.css?v=20261130_v12" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-icon">🏎️</span>
+        <div>
+          <h1>ESP32 Highway Racer <span class="badge-3d-pbr">3D PBR</span></h1>
+          <div class="brand-sub">Đồ họa WebGL 3D Thật • Kéo chuột xoay Camera 360° • Hỗ trợ ESP32 Joystick</div>
+        </div>
+      </div>
+
+      <div class="top-controls">
+        <button id="btnConnectSerial" class="btn btn-primary" title="Kết nối ESP32 qua cổng USB Serial">
+          🔌 Kết nối ESP32
+        </button>
+
+        <div id="serialBadge" class="status-badge">
+          <span class="status-dot"></span>
+          <span id="serialStatusText">Chưa kết nối</span>
+        </div>
+
+        <div class="joystick-mini" title="Tín hiệu Joystick trực tiếp">
+          <div class="joy-pad">
+            <div id="joyDot" class="joy-dot"></div>
+          </div>
+          <span id="joySwBadge" class="joy-sw">SW</span>
+        </div>
+
+        <button id="btnToggleCamera" class="btn" title="Chuyển góc nhìn 3D (Phím V • Kéo chuột để xoay 360°)">
+          🎥 <span id="cameraBtnLabel">Sau lưng 3D</span>
+        </button>
+
+        <button id="btnFullscreen" class="btn" title="Mở rộng toàn màn hình (Phím F)">
+          ⛶ <span id="fullscreenBtnLabel">Mở rộng</span>
+        </button>
+
+        <div class="volume-wrap" title="Âm lượng tổng">
+          <button id="btnMute" class="btn" style="padding: 4px 7px; border: none; background: transparent;">🔊</button>
+          <input id="volumeSlider" type="range" min="0" max="100" value="65" />
+          <button id="btnAudioMixer" class="btn" style="padding: 4px 8px; font-size: 0.78rem;" title="Chỉnh riêng nhạc, tiếng máy/bô xe, Nitro, hiệu ứng">🎛️</button>
+        </div>
+
+        <button id="btnPause" class="btn" disabled title="Tạm dừng (Phím P)">⏸️ Tạm dừng</button>
+        <button id="btnBackMenu" class="btn" disabled title="Quay về Menu">🏠 Menu</button>
+      </div>
+    </header>
+
+    <!-- Collapsible 4-Channel Audio Mixer Panel -->
+    <div id="audioMixerPanel" class="audio-mixer-panel hidden">
+      <div class="mixer-header">
+        <span>🎛️ Chỉnh âm thanh chi tiết</span>
+        <button id="btnCloseMixer" class="mixer-close" title="Đóng">✕</button>
+      </div>
+      <label class="mixer-row">
+        <span>🎵 Nhạc nền</span>
+        <input id="musicVolSlider" type="range" min="0" max="100" value="65" />
+        <span id="musicVolVal" class="mixer-val">65%</span>
+      </label>
+      <label class="mixer-row">
+        <span>🏎️ Máy &amp; Bô xe</span>
+        <input id="engineVolSlider" type="range" min="0" max="100" value="60" />
+        <span id="engineVolVal" class="mixer-val">60%</span>
+      </label>
+      <label class="mixer-row">
+        <span>🔥 Tiếng Nitro</span>
+        <input id="nitroVolSlider" type="range" min="0" max="100" value="80" />
+        <span id="nitroVolVal" class="mixer-val">80%</span>
+      </label>
+      <label class="mixer-row">
+        <span>🌿 Ngoại cảnh</span>
+        <input id="ambientVolSlider" type="range" min="0" max="100" value="65" />
+        <span id="ambientVolVal" class="mixer-val">65%</span>
+      </label>
+      <label class="mixer-row">
+        <span>🔊 Hiệu ứng khác</span>
+        <input id="sfxVolSlider" type="range" min="0" max="100" value="85" />
+        <span id="sfxVolVal" class="mixer-val">85%</span>
+      </label>
+      <div class="mixer-playlist-row">
+        <span>🎼 Chọn bài nhạc</span>
+        <select id="musicPlaylistSelect" class="playlist-select"></select>
+      </div>
+    </div>
+
+    <!-- Game Stage (WebGL 3D Canvas + Transparent 2D Popup Overlay) -->
+    <main class="stage-wrapper">
+      <canvas id="webglCanvas" width="900" height="640"></canvas>
+      <canvas id="gameCanvas" width="900" height="640"></canvas>
+
+      <!-- In-game HUD -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-row">
+          <!-- Arcade stats -->
+          <div id="hudArcadeStats" class="hud-group">
+            <div class="hud-pill">
+              <span class="hud-label">Điểm</span>
+              <span id="hudScore" class="hud-value">0</span>
+            </div>
+            <div class="hud-pill">
+              <span class="hud-label">Kỷ lục</span>
+              <span id="hudHighScore" class="hud-value" style="color: var(--accent-amber);">0</span>
+            </div>
+            <div class="hud-pill">
+              <span class="hud-label">Mạng</span>
+              <span id="hudHearts" class="hud-hearts">❤️❤️❤️</span>
+            </div>
+            <div id="hudCheckpoint" class="hud-pill checkpoint-pill hidden">
+              <span class="hud-label">⏱️ Trạm kế</span>
+              <span id="hudCheckpointTime" class="hud-value">28.0s</span>
+            </div>
+          </div>
+
+          <!-- Chill mode banner -->
+          <div id="hudChillBanner" class="chill-banner hidden">
+            <span>🎵 Chill: <span id="chillTrackName" class="chill-track-name">Sunset Coast</span></span>
+            <div class="chill-speed-wrap" title="Chỉnh tốc độ chạy chế độ Chill (Phím [ / ])">
+              <span>🚗</span>
+              <input id="chillSpeedSlider" type="range" min="110" max="820" value="230" />
+            </div>
+            <button id="btnToggleAutoPilot" class="btn-chill-toggle" title="Bật/Tắt chế độ Tự động lái tránh xe (Phím T)">🤖 Tự lái: Tắt</button>
+            <button id="btnToggleAutoMusic" class="btn-chill-toggle active" title="Bật/Tắt tự động chuyển bài sau ~1 phút">🔁 Tự đổi: Bật</button>
+            <button id="btnNextTrack" class="btn-chill-skip" title="Chuyển bài nhạc khác (Phím N)">⏭️ Đổi bài</button>
+            <button id="btnScenicFocus" class="btn-chill-toggle active" title="Tự liếc nhẹ camera và giảm tốc êm khi qua địa danh">🔭 Ngắm cảnh: Bật</button>
+            <button id="btnPhotoMode" class="btn-chill-toggle" title="Đóng băng khung hình 3D &amp; xoay camera 360° (Phím C)">📷 Chụp 3D</button>
+          </div>
+
+          <!-- Right HUD: Speed, Map/Weather, Active Powerups -->
+          <div class="hud-group" style="justify-content: flex-end;">
+            <div class="hud-powerups">
+              <div id="badgeNitro" class="power-badge nitro hidden" title="Lách sát xe để nạp Nitro • Nhấn Shift hoặc nút SW để kích hoạt">
+                <span>🔥 Nitro</span>
+                <div class="slow-bar-track">
+                  <div id="nitroBarFill" class="nitro-bar-fill"></div>
+                </div>
+              </div>
+              <div id="badgeShield" class="power-badge shield hidden">
+                🛡️ Khiên bảo vệ
+              </div>
+              <div id="badgeSlow" class="power-badge double hidden">
+                <span>✨ x2 Điểm <span id="slowTimeText">8.0</span>s</span>
+                <div class="slow-bar-track">
+                  <div id="slowBarFill" class="double-bar-fill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="hud-pill">
+              <span id="hudMapWeather" class="hud-label">Đường biển • 🌸 Xuân • Nắng sáng</span>
+              <span id="hudSpeed" class="hud-value" style="color: var(--accent-cyan);">120 km/h</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-subrow">
+          <div id="hudMission" class="mission-pill hidden">
+            <span class="mission-icon">🎯</span>
+            <span id="hudMissionText">Lách sát 5 xe (0/5)</span>
+            <span id="hudMissionReward" class="mission-reward">+500</span>
+          </div>
+          <div id="badgeCombo" class="combo-badge hidden">🔥 COMBO x2</div>
+          <div id="badgeWrongWay" class="wrongway-badge hidden">⚡ NGƯỢC CHIỀU x2</div>
+        </div>
+
+        <!-- Persistent Vietnam 34-Province Specialty & Real Landmark Photo Note -->
+        <div id="hudVietnamNote" class="vietnam-note hidden">
+          <div class="vn-note-body">
+            <img id="vnLandmarkPhoto" class="vn-lm-photo hidden" alt="Địa danh Việt Nam" referrerpolicy="no-referrer" />
+            <div class="vn-note-info">
+              <div class="vn-note-top">
+                <span id="vnProvTitle" class="vn-prov-title">🇻🇳 [1/34] Tỉnh Cà Mau</span>
+                <button id="btnNextProvince" class="vn-skip-btn" title="Chuyển nhanh sang tỉnh tiếp theo (Phím G)">⏭️ Tỉnh kế (G)</button>
+              </div>
+              <div id="vnSubTitle" class="vn-sub-title">Đất Mũi &amp; Rừng U Minh</div>
+              <div id="vnSpecialty" class="vn-note-line">🍜 Đặc sản: Cua Cà Mau, Mắm ba khía...</div>
+              <div id="vnAgriculture" class="vn-note-line">🌾 Đặc trưng: Rừng ngập mặn đước – tràm...</div>
+              <div id="vnNextLandmark" class="vn-note-landmark">📍 Sắp tới: Cột mốc Tọa độ Mũi Cà Mau</div>
+            </div>
+          </div>
+          <div class="vn-progress-wrap">
+            <span>Nam</span>
+            <div class="vn-progress-track"><div id="vnProgressFill" class="vn-progress-fill"></div></div>
+            <span>Bắc</span>
+          </div>
+        </div>
+
+        <button id="scenicCheckinPrompt" class="scenic-checkin-prompt hidden" title="Nhấn phím E để dừng chân ngắm cảnh 360° quanh địa danh">📸 Nhấn [E] dừng chân ngắm 360°</button>
+
+        <div class="hud-footer-hint">
+          Lái: Mũi tên / ESP32 • <strong>V</strong>: Góc nhìn • <strong>F</strong>: Mở rộng • <strong>E</strong>: Check-in 360° • <strong>Kéo chuột</strong>: Xoay 360° (<strong>R</strong> về góc lái) • <strong>C</strong>: Chụp 3D • <strong>Shift / SW</strong>: Nitro
+        </div>
+      </div>
+
+      <!-- Photo Mode Floating Bar -->
+      <div id="photoModeBar" class="photo-mode-bar hidden">
+        <span>📷 Chụp Ảnh 3D (Kéo chuột xoay 360° quanh xe &amp; địa danh • Lăn chuột để Zoom)</span>
+        <button id="btnSavePhoto" class="btn btn-primary" style="padding: 5px 12px; font-size: 0.78rem;">💾 Tải ảnh PNG</button>
+        <button id="btnExitPhoto" class="btn" style="padding: 5px 12px; font-size: 0.78rem;">▶️ Tiếp tục (C)</button>
+      </div>
+
+      <!-- 360 Landmark Check-In Inspect Bar -->
+      <div id="scenicCheckinBar" class="photo-mode-bar scenic-checkin-bar hidden">
+        <span id="scenicInspectTitle">🔭 Check-in 360° (Kéo chuột xoay • Lăn chuột Zoom)</span>
+        <button id="btnScenicPhoto" class="btn btn-primary" style="padding: 5px 12px; font-size: 0.78rem;">💾 Chụp ảnh PNG</button>
+        <button id="btnScenicResume" class="btn" style="padding: 5px 12px; font-size: 0.78rem;">▶️ Tiếp tục hành trình (E)</button>
+      </div>
+
+      <!-- Toast banner -->
+      <div id="stageToast" class="stage-toast hidden"></div>
+
+      <!-- Start Menu Overlay -->
+      <div id="menuOverlay" class="overlay">
+        <div class="menu-panel">
+          <div class="menu-header">
+            <h2>Thiết lập đường đua 3D</h2>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <div class="coins-pill">🪙 Xu: <span id="menuCoins">500</span></div>
+              <div class="highscore-pill">🏆 Kỷ lục: <span id="menuHighScore">0</span></div>
+            </div>
+          </div>
+
+          <!-- Mode -->
+          <div>
+            <div class="section-title">1. Chế độ chơi</div>
+            <div id="modeOptions" class="option-grid grid-3">
+              <button class="card-option selected" data-value="arcade">
+                <div class="card-top">🏁 Đua Tính Điểm</div>
+                <div class="card-desc">Combo lách sát, Nhiệm vụ, x2 Điểm, Khiên &amp; +1 Mạng.</div>
+              </button>
+              <button class="card-option" data-value="checkpoint">
+                <div class="card-top">⏱️ Vượt Trạm</div>
+                <div class="card-desc">Đua ngược đồng hồ, qua cổng Trạm 3D để cộng giờ!</div>
+              </button>
+              <button class="card-option chill-selected" data-value="chill">
+                <div class="card-top">🎧 Chế độ Chill</div>
+                <div class="card-desc">Nhạc Lo-fi, Tự lái, Ngắm cảnh 3D 360° — thư giãn tuyệt đối.</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Maps -->
+          <div>
+            <div class="section-title">2. Chọn Map 3D</div>
+            <div id="mapOptions" class="option-grid grid-6">
+              <button class="card-option selected" data-value="beach">
+                <div class="card-top">🌊 Đường biển</div>
+                <div class="card-desc">Biển sóng 3D, cát vàng &amp; hàng dừa</div>
+              </button>
+              <button class="card-option" data-value="forest">
+                <div class="card-top">🌲 Đường rừng</div>
+                <div class="card-desc">Rừng thông 3D &amp; núi đồi hùng vĩ</div>
+              </button>
+              <button class="card-option" data-value="city">
+                <div class="card-top">🏙️ Thành phố</div>
+                <div class="card-desc">Cao ốc kính PBR &amp; ánh đèn Bloom</div>
+              </button>
+              <button class="card-option" data-value="old_town">
+                <div class="card-top">🏮 Phố cổ</div>
+                <div class="card-desc">Mái ngói cổ 3D, tường vàng &amp; đèn lồng</div>
+              </button>
+              <button class="card-option" data-value="japan">
+                <div class="card-top">🌸 Nhật Bản</div>
+                <div class="card-desc">Anh đào bay 3D, cổng Torii &amp; Phú Sĩ</div>
+              </button>
+              <button class="card-option vn-card" data-value="vietnam">
+                <div class="card-top">🇻🇳 Việt Nam</div>
+                <div class="card-desc">Xuyên Việt 34 tỉnh thành 3D, Phú Quốc, Thổ Châu, Hoàng Sa &amp; Trường Sa</div>
+              </button>
+              <button class="card-option" data-value="auto">
+                <div class="card-top">🔄 Tự đổi</div>
+                <div class="card-desc">Lần lượt qua các map</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Vehicles -->
+          <div>
+            <div class="section-title">3. Chọn Loại Xe 3D &amp; Màu Sơn PBR</div>
+            <div id="vehicleOptions" class="option-grid grid-5">
+              <button class="card-option selected" data-value="sport">
+                <div class="card-top">🏎️ Xe Thể Thao</div>
+                <div class="card-desc">Coupe GT khí động học</div>
+              </button>
+              <button class="card-option" data-value="classic">
+                <div class="card-top">🚗 Xe Cổ</div>
+                <div class="card-desc">Cản Chrome cổ điển</div>
+              </button>
+              <button class="card-option" data-value="moto">
+                <div class="card-top">🏍️ Mô Tô</div>
+                <div class="card-desc">Nghiêng người ôm cua 3D</div>
+              </button>
+              <button class="card-option" data-value="suv">
+                <div class="card-top">🚙 SUV</div>
+                <div class="card-desc">Gầm cao 4x4 • +1 Mạng</div>
+              </button>
+              <button id="cardHypercar" class="card-option" data-value="hypercar">
+                <div class="card-top">⚡ Siêu xe F1 <span id="hypercarLockTag" class="lock-tag">🔒 450🪙</span></div>
+                <div class="card-desc">Động cơ V10 Le Mans</div>
+              </button>
+            </div>
+            <div class="paint-row">
+              <span class="paint-label">🎨 Màu sơn PBR:</span>
+              <div id="paintOptions" class="paint-swatches">
+                <button class="paint-dot selected" data-value="default" title="Mặc định theo xe" style="background: linear-gradient(135deg,#ef4444,#0ea5e9);"></button>
+                <button class="paint-dot" data-value="#dc2626" title="Đỏ Ferrari" style="background:#dc2626;"></button>
+                <button class="paint-dot" data-value="#1e293b" title="Đen Carbon" style="background:#1e293b;"></button>
+                <button class="paint-dot" data-value="#0284c7" title="Xanh Neon" style="background:#0284c7;"></button>
+                <button class="paint-dot" data-value="#eab308" title="Vàng Siêu Xe" style="background:#eab308;"></button>
+                <button class="paint-dot" data-value="#f8fafc" title="Trắng Ngọc" style="background:#f8fafc;"></button>
+                <button class="paint-dot" data-value="#9333ea" title="Tím Midnight" style="background:#9333ea;"></button>
+                <button class="paint-dot special-paint" data-value="chrome" data-cost="150" title="Bạc Chrome Phản Chiếu (150🪙)" style="background: linear-gradient(135deg,#f8fafc,#94a3b8,#e2e8f0,#475569);"></button>
+                <button class="paint-dot special-paint" data-value="matte_neon" data-cost="200" title="Đen Nhám Viền Neon (200🪙)" style="background: linear-gradient(135deg,#0f172a 55%,#22d3ee 100%);"></button>
+                <button class="paint-dot special-paint" data-value="rainbow" data-cost="250" title="Cầu Vồng Đổi Màu (250🪙)" style="background: linear-gradient(135deg,#ec4899,#f59e0b,#10b981,#38bdf8,#a855f7);"></button>
+              </div>
+              <span class="paint-label" style="margin-left: 10px;">💡 Đèn gầm 3D:</span>
+              <div id="underglowOptions" class="paint-swatches">
+                <button class="paint-dot selected" data-value="none" title="Tắt đèn gầm" style="background: #1e293b; border-style: dotted;"></button>
+                <button class="paint-dot" data-value="#22d3ee" title="Xanh Cyan Neon" style="background: #22d3ee; box-shadow: 0 0 6px #22d3ee;"></button>
+                <button class="paint-dot" data-value="#a855f7" title="Tím Cyberpunk" style="background: #a855f7; box-shadow: 0 0 6px #a855f7;"></button>
+                <button class="paint-dot" data-value="#ef4444" title="Đỏ Lửa" style="background: #ef4444; box-shadow: 0 0 6px #ef4444;"></button>
+                <button class="paint-dot" data-value="#facc15" title="Vàng Gold" style="background: #facc15; box-shadow: 0 0 6px #facc15;"></button>
+                <button class="paint-dot" data-value="rainbow" title="Cầu Vồng LED" style="background: linear-gradient(135deg,#ec4899,#38bdf8,#22c55e,#facc15);"></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Season & Camera -->
+          <div class="weather-camera-row">
+            <div>
+              <div class="section-title">4. Chọn Mùa (Ánh sáng &amp; Bóng đổ 3D tự chuyển)</div>
+              <div id="seasonOptions" class="option-grid grid-5" style="gap: 6px;">
+                <button class="card-option selected" data-value="spring">
+                  <div class="card-top">🌸</div>
+                  <div class="card-desc">Xuân</div>
+                </button>
+                <button class="card-option" data-value="summer">
+                  <div class="card-top">☀️</div>
+                  <div class="card-desc">Hạ</div>
+                </button>
+                <button class="card-option" data-value="autumn">
+                  <div class="card-top">🍁</div>
+                  <div class="card-desc">Thu</div>
+                </button>
+                <button class="card-option" data-value="winter">
+                  <div class="card-top">❄️</div>
+                  <div class="card-desc">Đông</div>
+                </button>
+                <button class="card-option" data-value="auto">
+                  <div class="card-top">🔄</div>
+                  <div class="card-desc">Tự đổi</div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="section-title">5. Camera 3D (Phím V đổi • Kéo chuột xoay 360°)</div>
+              <div id="cameraOptions" class="option-grid grid-3" style="gap: 6px;">
+                <button class="card-option selected" data-value="chase">
+                  <div class="card-top">🚘 Sau lưng 3D</div>
+                  <div class="card-desc">Góc đua 3D chân thực</div>
+                </button>
+                <button class="card-option" data-value="cockpit">
+                  <div class="card-top">🎡 Buồng lái 3D</div>
+                  <div class="card-desc">Vô-lăng &amp; đồng hồ 3D</div>
+                </button>
+                <button class="card-option" data-value="topdown">
+                  <div class="card-top">🚁 Drone 3D</div>
+                  <div class="card-desc">Flycam nhìn từ trên cao</div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Extras: Two-Way, Joystick & Garage Upgrades -->
+          <div class="extras-row">
+            <div class="extras-box">
+              <div class="section-title">6. Giao thông &amp; Joystick ESP32</div>
+              <label class="toggle-check">
+                <input id="chkTwoWay" type="checkbox" />
+                <span>🚦 Đường 2 chiều (Làn trái đi ngược chiều — x2 điểm khi lấn làn!)</span>
+              </label>
+              <div class="joy-sliders">
+                <label class="joy-slider-item">
+                  <span>Độ nhạy lái: <strong id="joySensVal">1.0x</strong></span>
+                  <input id="joySensSlider" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
+                </label>
+                <label class="joy-slider-item">
+                  <span>Vùng chết: <strong id="joyDeadVal">8%</strong></span>
+                  <input id="joyDeadSlider" type="range" min="0.02" max="0.20" step="0.01" value="0.08" />
+                </label>
+              </div>
+            </div>
+
+            <div class="extras-box">
+              <div class="section-title">7. Gara nâng cấp (Dùng Xu)</div>
+              <div class="garage-actions">
+                <button id="btnUpgradeNitro" class="btn garage-btn" type="button">
+                  <span>🔥 Bình Nitro Lv.<strong id="nitroLvText">1</strong></span>
+                  <span id="nitroCostText" class="garage-cost">150🪙</span>
+                </button>
+                <button id="btnUpgradeAccel" class="btn garage-btn" type="button">
+                  <span>⚡ Tăng tốc Lv.<strong id="accelLvText">1</strong></span>
+                  <span id="accelCostText" class="garage-cost">150🪙</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="menu-footer">
+            <div class="controls-legend">
+              <strong>Joystick ESP32:</strong> Trục X lái • Trục Y ga/phanh • Nhấn nút (SW) Nitro/Còi<br />
+              <strong>Bàn phím &amp; Chuột:</strong> WASD/Mũi tên • <strong>V</strong> góc nhìn • <strong>Kéo chuột</strong> xoay 360° • <strong>C</strong> chụp ảnh 3D
+            </div>
+            <button id="btnStartGame" class="btn btn-primary btn-start">🚗 Bắt đầu chạy 3D</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pauseOverlay" class="overlay hidden">
+        <div class="modal-card">
+          <h2>⏸️ Đang tạm dừng</h2>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">
+            Bạn có thể kéo chuột trên màn hình để ngắm xe 3D 360° hoặc đổi góc nhìn.
+          </p>
+          <div class="modal-actions">
+            <button id="btnResume" class="btn btn-primary">▶️ Tiếp tục</button>
+            <button id="btnPauseCamera" class="btn">🎥 Đổi góc nhìn</button>
+            <button id="btnPauseMenu" class="btn btn-danger">🏠 Về Menu</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameOverOverlay" class="overlay hidden">
+        <div class="modal-card">
+          <h2>💥 Kết thúc lượt đua!</h2>
+          <div class="stats-box">
+            <div class="stat-item">
+              <span>Điểm số</span>
+              <strong id="finalScore">0</strong>
+            </div>
+            <div class="stat-item">
+              <span>Kỷ lục</span>
+              <strong id="finalHighScore" style="color: var(--accent-amber);">0</strong>
+            </div>
+            <div class="stat-item">
+              <span>Quãng đường</span>
+              <strong id="finalDistance">0 m</strong>
+            </div>
+          </div>
+          <div id="finalCoinsEarned" class="coins-earned-line">🪙 +0 Xu nhận được</div>
+          <div id="topScoresBox" class="top-scores-box">
+            <div class="top-scores-title">🏆 Top 5 Kỷ Lục</div>
+            <ol id="topScoresList" class="top-scores-list"></ol>
+          </div>
+          <p style="font-size: 0.78rem; color: var(--text-muted);">
+            Nhấn nút trên Joystick (SW) hoặc phím Space để chơi lại nhanh.
+          </p>
+          <div class="modal-actions">
+            <button id="btnRestart" class="btn btn-primary">🔄 Chơi lại</button>
+            <button id="btnGameOverMenu" class="btn">🏠 Về Menu</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Three.js WebGL PBR Core + GLTF/Draco/Meshopt/RGBE Loaders + SSAO Post-Processing -->
+  <script src="vendor/three.min.js?v=20261130_v12"></script>
+  <script src="vendor/CopyShader.js?v=20261130_v12"></script>
+  <script src="vendor/LuminosityHighPassShader.js?v=20261130_v12"></script>
+  <script src="vendor/EffectComposer.js?v=20261130_v12"></script>
+  <script src="vendor/RenderPass.js?v=20261130_v12"></script>
+  <script src="vendor/ShaderPass.js?v=20261130_v12"></script>
+  <script src="vendor/UnrealBloomPass.js?v=20261130_v12"></script>
+  <script src="vendor/SimplexNoise.js?v=20261130_v12"></script>
+  <script src="vendor/SSAOShader.js?v=20261130_v12"></script>
+  <script src="vendor/SSAOPass.js?v=20261130_v12"></script>
+  <script src="vendor/DRACOLoader.js?v=20261130_v12"></script>
+  <script src="vendor/meshopt_decoder.js?v=20261130_v12"></script>
+  <script src="vendor/GLTFLoader.js?v=20261130_v12"></script>
+  <script src="vendor/RGBELoader.js?v=20261130_v12"></script>
+
+  <!-- Game Modules -->
+  <script src="audio.js?v=20261130_v12"></script>
+  <script src="vietnam.js?v=20261130_v12"></script>
+  <script src="assets3d.js?v=20261130_v12"></script>
+  <script src="pbr_textures.js?v=20261130_v12"></script>
+  <script src="vehicles3d.js?v=20261130_v12"></script>
+  <script src="landmarks3d.js?v=20261130_v12"></script>
+  <script src="world3d.js?v=20261130_v12"></script>
+  <script src="game.js?v=20261130_v12"></script>
+</body>
+</html>
